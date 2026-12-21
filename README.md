@@ -21,10 +21,23 @@ că un fișier descărcat incomplet nu este lansat.
 
 ## Imaginea pentru Jupyter și VS Code
 
+Versiunea propusă folosește Python 3.13. În VS Code selectați interpretorul
+`/opt/onia/bin/python`. În Jupyter alegeți nucleul **Python 3 (ONIA)**.
+Imaginea include bibliotecile necesare lucrului offline. Nu conține Conda,
+pip, sudo sau un client SSH.
+
+La actualizare, faceți întâi o copie a dosarului ONIA, inclusiv a notebook-urilor
+de test dacă ați lucrat în ele. Scriptul așteaptă până la trei minute să pornească
+noul server. Dacă verificarea eșuează, încearcă să repornească serverul vechi.
+După o actualizare reușită, vechiul container rămâne oprit, cu numele afișat
+în PowerShell și fără pornire automată. Verificați lucrările salvate înainte de
+a renunța la el. Nu distribuiți vechea imagine pe alte calculatoare.
+
+
 Ambele aplicații folosesc imaginea din `ONIA/.devcontainer/devcontainer.json`.
 Pentru o versiune nouă, actualizați câmpul `image` cu eticheta și digestul SHA-256
 publicate în [registrul ONIA](https://github.com/RO-OAI/ro-oai-install-kit-image/pkgs/container/ro-oai-install-kit-image).
-Dacă descărcarea eșuează, scriptul se oprește înainte să șteargă containerul vechi.
+Dacă descărcarea eșuează, scriptul se oprește înainte să oprească serverul vechi.
 Serverul Jupyter ascultă pe portul 8888 doar pe calculatorul local.
 
 Pe imaginile cu două medii Python, folosiți **Python 3 (ONIA)** pentru exerciții

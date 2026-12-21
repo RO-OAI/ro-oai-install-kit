@@ -22,31 +22,101 @@ if ($ImageName -isnot [string] -or $ImageName -cnotmatch '\Aghcr\.io/ro-oai/ro-o
 }
 $ContainerName = "jupyter_server"
 
-# 4. Copy ONIA Folder to Desktop and create Jupyter Connection File
-if (Test-Path $OniaSource) {
-    Write-Host "Copying ONIA folder to Desktop..." -ForegroundColor Cyan
-    if (-not (Test-Path $OniaDest)) {
-        New-Item -ItemType Directory -Path $OniaDest -Force | Out-Null
-    }
-    Copy-Item -Path (Join-Path $OniaSource "*") -Destination $OniaDest -Recurse -Force
-} else {
-    Write-Warning "ONIA source folder not found at $OniaSource"
-}
-
-# 5. Pull and Run
+# 4. Download the pinned image before touching the local workspace
 Write-Host "Pulling image..." -ForegroundColor Cyan
 docker pull $ImageName
 if ($LASTEXITCODE -ne 0) {
     throw "Image download failed. The existing Jupyter container was left in place."
 }
 
-# Remove old container if it exists
-if (docker ps -a -q --filter "name=$ContainerName") {
-    docker rm -f $ContainerName | Out-Null
+# Keep the existing server available for recovery until the replacement is healthy.
+$PreviousId = docker ps -aq --no-trunc --filter "name=^/$ContainerName$"
+if ($LASTEXITCODE -ne 0) { throw "Cannot inspect local Docker containers." }
+$WasRunning = $false
+if ($PreviousId) {
+    $PreviousImage = docker inspect --format '{{.Config.Image}}' $PreviousId
+    if ($LASTEXITCODE -ne 0 -or $PreviousImage -notlike "ghcr.io/ro-oai/ro-oai-install-kit-image:*") {
+        throw "The jupyter_server name is in use by another application."
+    }
+    $WasRunning = (docker inspect --format '{{.State.Running}}' $PreviousId) -eq "true"
+    if ($LASTEXITCODE -ne 0) { throw "Cannot determine the old server status." }
 }
 
-Write-Host "Starting Jupyter with a random token and mapped volume..." -ForegroundColor Cyan
-docker run -d --name $ContainerName --restart always -p 127.0.0.1:8888:8888 -v "${OniaDest}:/home/jovyan/work" -w /home/jovyan/work -e JUPYTER_TOKEN=$RandomToken $ImageName
+# 4. Copy ONIA Folder to Desktop and create Jupyter Connection File
+if (Test-Path $OniaSource) {
+    Write-Host "Copying ONIA folder to Desktop..." -ForegroundColor Cyan
+    if (-not (Test-Path $OniaDest)) {
+        New-Item -ItemType Directory -Path $OniaDest -Force -ErrorAction Stop | Out-Null
+    }
+    foreach ($Example in "test_imports.ipynb", "test_imports.py") {
+        $Existing = Join-Path $OniaDest $Example
+        $Incoming = Join-Path $OniaSource $Example
+        if ((Test-Path -LiteralPath $Existing -PathType Leaf) -and
+            (Get-FileHash -LiteralPath $Existing -ErrorAction Stop).Hash -ne (Get-FileHash -LiteralPath $Incoming -ErrorAction Stop).Hash) {
+            $Backup = $Existing + "." + [guid]::NewGuid().ToString("N") + ".bak"
+            Copy-Item -LiteralPath $Existing -Destination $Backup -ErrorAction Stop
+        }
+    }
+    Copy-Item -Path (Join-Path $OniaSource "*") -Destination $OniaDest -Recurse -Force -ErrorAction Stop
+} else {
+    throw "ONIA source folder not found at $OniaSource"
+}
+
+$CandidateName = "onia-check-" + [guid]::NewGuid().ToString("N")
+$CandidateId = $null
+$RenamedOld = $false
+try {
+    if ($WasRunning) {
+        docker stop $PreviousId | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Cannot stop the previous server." }
+    }
+    $CandidateId = docker run -d --name $CandidateName "--cap-drop=ALL" "--security-opt=no-new-privileges" -p 127.0.0.1:8888:8888 -v "${OniaDest}:/home/jovyan/work" -w /home/jovyan/work -e JUPYTER_TOKEN=$RandomToken $ImageName
+    if ($LASTEXITCODE -ne 0 -or -not $CandidateId -or $CandidateId -notmatch '^[a-f0-9]{64}$') { throw "Cannot start Jupyter." }
+
+    $Deadline = (Get-Date).AddMinutes(3)
+    do {
+        $Health = docker inspect --format '{{.State.Health.Status}}' $CandidateId
+        if ($LASTEXITCODE -ne 0 -or $Health -eq "unhealthy") { throw "Jupyter health check failed." }
+        if ($Health -eq "healthy") { break }
+        Start-Sleep -Seconds 2
+    } while ((Get-Date) -lt $Deadline)
+    if ($Health -ne "healthy") { throw "Timed out waiting for Jupyter." }
+
+    if ($PreviousId) {
+        $BackupName = "onia-previous-" + [guid]::NewGuid().ToString("N")
+        docker rename $PreviousId $BackupName
+        if ($LASTEXITCODE -ne 0) { throw "Cannot preserve the previous server." }
+        $RenamedOld = $true
+    }
+    docker rename $CandidateId $ContainerName
+    if ($LASTEXITCODE -ne 0) { throw "Cannot give Jupyter its usual name." }
+    docker update "--restart=always" $CandidateId | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Cannot enable automatic startup." }
+    if ($RenamedOld) {
+        docker update "--restart=no" $PreviousId | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Cannot disable automatic startup of the previous server." }
+        Write-Host "Previous server retained, stopped, as $BackupName."
+    }
+} catch {
+    $OriginalError = $_
+    # Delete only the newly created candidate. Never remove the old container or the workspace.
+    if (-not $CandidateId -or $CandidateId -notmatch '^[a-f0-9]{64}$') {
+        $CandidateId = docker ps -aq --no-trunc --filter "name=^/$CandidateName$"
+    }
+    if ($CandidateId -match '^[a-f0-9]{64}$' -and $CandidateId -ne $PreviousId) {
+        docker rm -f $CandidateId | Out-Null
+        if ($LASTEXITCODE -ne 0) { Write-Warning "Unable to remove the failed replacement." }
+    }
+    if ($RenamedOld) {
+        docker rename $PreviousId $ContainerName
+        if ($LASTEXITCODE -ne 0) { Write-Warning "Restore the previous container name manually." }
+    }
+    if ($WasRunning) {
+        docker start $PreviousId | Out-Null
+        if ($LASTEXITCODE -ne 0) { Write-Warning "Unable to restart the previous server." }
+    }
+    throw $OriginalError
+}
 
 # 6. Create Jupyter README File in the copied folder
 if (Test-Path $OniaDest) {
