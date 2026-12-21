@@ -6,6 +6,37 @@ Urmați pașii de mai jos pentru a configura mediul de lucru pentru concurs.
 
 ---
 
+## Versiuni pentru instalări noi
+
+Pe un calculator fără Docker Desktop sau Visual Studio Code, kitul folosește
+Docker Desktop 4.103.0 și VS Code 1.151.1 pentru Windows x64. Verifică
+suma SHA-256 înainte să pornească fiecare program de instalare. Dacă verificarea
+eșuează, instalarea se oprește. Aplicațiile deja instalate își păstrează versiunea.
+
+La schimbarea versiunilor, actualizați împreună linkul și suma de control din
+[lista Docker](https://docs.docker.com/desktop/release-notes/) și din
+[datele publicate de Microsoft](https://update.code.visualstudio.com/api/update/win32-x64/stable/latest).
+Testați pe o mașină virtuală Windows curată, apoi repetați instalarea și verificați
+că un fișier descărcat incomplet nu este lansat.
+
+## Imaginea pentru Jupyter și VS Code
+
+Ambele aplicații folosesc imaginea din `ONIA/.devcontainer/devcontainer.json`.
+Pentru o versiune nouă, actualizați câmpul `image` cu eticheta și digestul SHA-256
+publicate în [registrul ONIA](https://github.com/RO-OAI/ro-oai-install-kit-image/pkgs/container/ro-oai-install-kit-image).
+Dacă descărcarea eșuează, scriptul se oprește înainte să șteargă containerul vechi.
+Serverul Jupyter ascultă pe portul 8888 doar pe calculatorul local.
+
+Pe imaginile cu două medii Python, folosiți **Python 3 (ONIA)** pentru exerciții
+și **Python 3 (AutoViz)** pentru AutoViz. Salvați datele într-un fișier înainte
+de a schimba mediul. Variabilele din memorie nu se transferă între ele.
+
+Înainte de distribuire, verificați instalarea și reinstalarea pe un sistem
+Windows x64 curat cu WSL 2. Deschideți notebook-ul de test în browser și
+în VS Code. După descărcarea imaginii, deconectați calculatorul de la internet
+și verificați că toate celulele rulează din nou. Încercați și o descărcare
+eșuată a imaginii și verificați că serverul vechi rămâne disponibil.
+
 ## Descărcarea Kitului
 
 1. Accesați pagina GitHub a proiectului.

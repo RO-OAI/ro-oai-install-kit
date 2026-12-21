@@ -14,7 +14,12 @@ $DesktopPath = [System.IO.Path]::Combine($env:USERPROFILE, "Desktop")
 $OniaSource = Join-Path $PSScriptRoot "ONIA"
 $OniaDest = Join-Path $DesktopPath "ONIA"
 $ReadmeFile = Join-Path $OniaDest "README.md"
-$ImageName = "ghcr.io/ro-oai/ro-oai-install-kit-image:sha-ba14743"
+# Use the same reviewed image as VS Code. Only allow the ONIA repository.
+$ContainerConfig = Join-Path $OniaSource ".devcontainer\devcontainer.json"
+$ImageName = (Get-Content -LiteralPath $ContainerConfig -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).image
+if ($ImageName -isnot [string] -or $ImageName -cnotmatch '\Aghcr\.io/ro-oai/ro-oai-install-kit-image:sha-[a-f0-9]{7,40}@sha256:[a-f0-9]{64}\z') {
+    throw "Invalid ONIA image reference in devcontainer.json"
+}
 $ContainerName = "jupyter_server"
 
 # 4. Copy ONIA Folder to Desktop and create Jupyter Connection File
@@ -31,6 +36,9 @@ if (Test-Path $OniaSource) {
 # 5. Pull and Run
 Write-Host "Pulling image..." -ForegroundColor Cyan
 docker pull $ImageName
+if ($LASTEXITCODE -ne 0) {
+    throw "Image download failed. The existing Jupyter container was left in place."
+}
 
 # Remove old container if it exists
 if (docker ps -a -q --filter "name=$ContainerName") {
@@ -38,7 +46,7 @@ if (docker ps -a -q --filter "name=$ContainerName") {
 }
 
 Write-Host "Starting Jupyter with a random token and mapped volume..." -ForegroundColor Cyan
-docker run -d --name $ContainerName --restart always -p 8888:8888 -v "${OniaDest}:/home/jovyan/work" -w /home/jovyan/work -e JUPYTER_TOKEN=$RandomToken $ImageName
+docker run -d --name $ContainerName --restart always -p 127.0.0.1:8888:8888 -v "${OniaDest}:/home/jovyan/work" -w /home/jovyan/work -e JUPYTER_TOKEN=$RandomToken $ImageName
 
 # 6. Create Jupyter README File in the copied folder
 if (Test-Path $OniaDest) {

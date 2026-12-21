@@ -1,5 +1,9 @@
 import importlib
+from pathlib import Path
+import subprocess
 import sys
+import os
+import traceback
 
 # Mapping of common name to import name
 libs = {
@@ -55,6 +59,15 @@ print("-" * 40)
 failed = []
 for name, module_name in libs.items():
     try:
+        autoviz_python = Path("/opt/autoviz/bin/python")
+        if module_name == "autoviz" and autoviz_python.is_file():
+            subprocess.run(
+                [str(autoviz_python), "-I", "-c",
+                 "from autoviz.AutoViz_Class import AutoViz_Class; AutoViz_Class()"],
+                check=True,
+            )
+            print("AutoViz import passed in Python 3 (AutoViz)")
+            continue
         mod = importlib.import_module(module_name)
         version = getattr(mod, '__version__', 'N/A')
         print(f"✅ {name:<20} ({module_name}): {version}")
@@ -234,3 +247,6 @@ else:
     for name, err in nlp_failed:
         print(f" - {name}: {err}")
 print("=" * 70)
+
+if failed or nlp_failed:
+    raise RuntimeError("One or more offline package checks failed.")
