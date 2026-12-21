@@ -1,6 +1,6 @@
 {
-  "name": "ONIA - b2ebb19",
-  "image": "ghcr.io/ro-oai/ro-oai-install-kit-image:sha-ba14743",
+  "name": "ONIA - Python 3.13",
+  "image": "ghcr.io/ro-oai/ro-oai-install-kit-image:sha-840d6fd@sha256:bdff6068e94370987990e1424322b146fe598f5d4c289a191daad593afb8ba0a",
   "workspaceMount": "source=${localWorkspaceFolder},target=/home/jovyan/work,type=bind",
   "workspaceFolder": "/home/jovyan/work",
   "customizations": {

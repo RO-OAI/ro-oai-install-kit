@@ -8,6 +8,32 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 $LogFile = "C:\Temp\wsl-docker-vscode-install.log"
 
+function Save-VerifiedInstaller {
+    param(
+        [Parameter(Mandatory = $true)][string]$Uri,
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-f]{64}$')][string]$ExpectedHash
+    )
+
+    if ((Test-Path -LiteralPath $Path -PathType Leaf) -and
+        (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $ExpectedHash) {
+        return
+    }
+
+    $Partial = Join-Path ([System.IO.Path]::GetDirectoryName($Path)) ([System.IO.Path]::GetRandomFileName())
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri $Uri -OutFile $Partial -ErrorAction Stop
+        if ((Get-FileHash -LiteralPath $Partial -Algorithm SHA256).Hash -ne $ExpectedHash) {
+            throw "Installer checksum mismatch. Installation stopped."
+        }
+        Move-Item -LiteralPath $Partial -Destination $Path -Force -ErrorAction Stop
+    } finally {
+        if (Test-Path -LiteralPath $Partial -PathType Leaf) {
+            Remove-Item -LiteralPath $Partial -Force
+        }
+    }
+}
+
 # Ensure logging directory exists
 New-Item -ItemType Directory -Force -Path "C:\Temp" | Out-Null
 Start-Transcript -Path $LogFile -Append
@@ -72,13 +98,9 @@ if (-not $NativeDocker) {
     wsl --set-default-version 2
 
     Write-Host "Installing Docker Desktop..." -ForegroundColor Yellow
-    $DockerDesktopURL = "https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe"
-    $DockerDesktopInstaller = "$env:TEMP\DockerDesktopInstaller.exe"
-
-    if (-not (Test-Path $DockerDesktopInstaller)) {
-        Write-Host "Downloading Docker Desktop Installer..." -ForegroundColor Cyan
-        Invoke-WebRequest -Uri $DockerDesktopURL -OutFile $DockerDesktopInstaller
-    }
+    $DockerDesktopURL = "https://desktop.docker.com/win/main/amd64/249122/Docker%20Desktop%20Installer.exe"
+    $DockerDesktopInstaller = Join-Path $env:TEMP "DockerDesktop-4.103.0.exe"
+    Save-VerifiedInstaller -Uri $DockerDesktopURL -Path $DockerDesktopInstaller -ExpectedHash "f4466956220afa71a3faaba6ee37b695dba9ec5e26f8e59081556f107dd9f81a"
 
     Write-Host "Running Docker Desktop Installer (silent)..." -ForegroundColor Cyan
     $Process = Start-Process -FilePath $DockerDesktopInstaller -ArgumentList "install", "--quiet", "--accept-license" -Wait -PassThru
@@ -99,10 +121,10 @@ $VSCodePath = "$env:ProgramFiles\Microsoft VS Code\Code.exe"
 if (Test-Path $VSCodePath) {
     Write-Host "VS Code already installed" -ForegroundColor Green
 } else {
-    Write-Host "Installing VS Code Latest..." -ForegroundColor Yellow
-    $VSCodeURL = "https://vscode.download.prss.microsoft.com/dbazure/download/stable/560a9dba96f961efea7b1612916f89e5d5d4d679/VSCodeSetup-x64-1.116.0.exe"
-    $VSCodeInstaller = "$env:TEMP\VSCodeSetup.exe"
-    Invoke-WebRequest -Uri $VSCodeURL -OutFile $VSCodeInstaller
+    Write-Host "Installing VS Code 1.151.1..." -ForegroundColor Yellow
+    $VSCodeURL = "https://vscode.download.prss.microsoft.com/dbazure/download/stable/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/VSCodeSetup-x64-1.151.1.exe"
+    $VSCodeInstaller = Join-Path $env:TEMP "VSCodeSetup-x64-1.151.1.exe"
+    Save-VerifiedInstaller -Uri $VSCodeURL -Path $VSCodeInstaller -ExpectedHash "1b9d5c767e96a95ac0353b98574635d33c7e90a0323e51bd4f896fa3277ac40b"
     Start-Process -FilePath $VSCodeInstaller -ArgumentList "/VERYSILENT /NORESTART /MERGETASKS=!runcode" -Wait
 }
 
